@@ -10,7 +10,8 @@ import {
   Calendar,
   Heart,
   ClipboardList,
-  Settings
+  Settings,
+  Images
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useAuth } from '../../hooks/useAuth';
@@ -79,6 +80,12 @@ const MainLayout = () => {
       icon: Heart,
       href: '/nanmaduvalan',
       current: location.pathname.startsWith('/nanmaduvalan')
+    },
+    {
+      name: 'Gallery',
+      icon: Images,
+      href: '/gallery',
+      current: location.pathname.startsWith('/gallery')
     },
     {
       name: 'Company Settings',

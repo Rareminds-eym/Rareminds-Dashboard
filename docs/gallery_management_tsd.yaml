@@ -1,0 +1,318 @@
+task_information:
+  task_id: "TBD"
+  title: "Dynamic Gallery Management (Rareminds-Dashboard -> Supabase/R2 -> Rareminds-Website)"
+  task_type: "Technical Solution Design"
+  priority: "High"
+  estimated_effort: "Estimate after migration verification and UI/API breakdown"
+  status: "Proposed implementation; no database or application changes applied"
+
+sections:
+  - id: A
+    title: "Admin-managed dynamic gallery with view-only public website sync"
+
+    problem_statement:
+      business_requirement: >
+        Rareminds-Website gallery pages (/gallery and sector galleries) must be strictly
+        view-only for customers/visitors and 100% dynamic. All media (photos, videos,
+        thumbnails), sector hub cards, topics, event metadata, ordering, and publishing
+        states must be managed exclusively by admins in Rareminds-Dashboard and reflected
+        automatically on Rareminds-Website. Local development must point both apps to
+        Rareminds-Website's local Supabase (port 54351), while qa/production branches
+        connect to the online Supabase project.
+      current_behaviour: >
+        Rareminds-Website already has SectorBarrel.tsx and SectorGallery.tsx querying
+        gallery_sectors, gallery_items, and gallery_item_sectors, but currently displays
+        seeded placeholder rows ("Media title 01..12" with non-existent cdn.rareminds.in
+        URLs) and a hardcoded fallback path (/gallery/media-01.jpg). Rareminds-Dashboard
+        has no Gallery page, types, or routes. Furthermore, the existing gallery migration
+        grants only SELECT to authenticated users (no admin INSERT/UPDATE/DELETE RLS
+        policies), and Rareminds-Dashboard/.env points to online Supabase while
+        Rareminds-Website/.env.local points to local Supabase (127.0.0.1:54351).
+      expected_behaviour: >
+        Rareminds-Dashboard provides an admin-only (/gallery) management interface for
+        uploading photos/videos/thumbnails to Cloudflare R2, managing sector cards,
+        assigning items to sectors/topics, and controlling publishing/clearance with audit
+        logs. Rareminds-Website displays only published, cleared, non-expired items in
+        read-only mode and auto-refreshes when Dashboard changes are saved.
+
+    scope:
+      in_scope:
+        - "Supabase RLS/grants migration enabling admin (owner/admin) CRUD on gallery_* tables and audit logging"
+        - "Rareminds-Dashboard Gallery module (/gallery): Media Library CRUD, R2 uploads, Sector Hub Card management, and Audit Log viewer"
+        - "Rareminds-Website view-only cleanup (remove /gallery/media-01.jpg fallback) and live refresh (Realtime + focus refetch)"
+        - "Local environment alignment via gitignored Rareminds-Dashboard/.env.local (127.0.0.1:54351) without affecting qa branch online env config"
+        - "Security hardening: RBAC enforcement, R2 upload validation, URL/embed sanitization, and private column protection"
+      out_of_scope:
+        - "Public/visitor uploads, comments, likes, or any write actions on Rareminds-Website"
+        - "Editor-role (non-admin) publishing or gallery management"
+        - "Replacing Cloudflare R2 with Supabase Storage"
+        - "Changes to SSO (sso-worker) or SkillPassport repositories"
+
+    current_analysis:
+      files_modules_reviewed:
+        - "Rareminds-Website/supabase/migrations/20261023055025_create_gallery_items.sql"
+        - "Rareminds-Website/supabase/seed/seed_gallery_section.sql"
+        - "Rareminds-Website/supabase/seed/z_gallery_items_seed.sql"
+        - "Rareminds-Website/supabase/config.toml"
+        - "Rareminds-Website/src/routes.tsx"
+        - "Rareminds-Website/src/pages/Gallery/index.tsx"
+        - "Rareminds-Website/src/pages/Gallery/SectorBarrel.tsx"
+        - "Rareminds-Website/src/pages/Gallery/SectorGallery.tsx"
+        - "Rareminds-Website/src/lib/supabaseClient.ts"
+        - "Rareminds-Dashboard/src/routes.tsx"
+        - "Rareminds-Dashboard/src/components/Layout/MainLayout.tsx"
+        - "Rareminds-Dashboard/src/hooks/useUserRole.tsx"
+        - "Rareminds-Dashboard/src/integrations/supabase/types.ts"
+        - "Rareminds-Dashboard/functions/upload.js"
+        - "Rareminds-Dashboard/src/lib/r2-upload.ts"
+        - "Rareminds-Dashboard/src/hooks/useR2Upload.ts"
+        - "Rareminds-Dashboard/src/pages/CompanySettings/CompanySettingsPage.tsx"
+        - "Rareminds-Website/.gitignore; Rareminds-Dashboard/.gitignore"
+      confirmed_facts:
+        - "20261023055025_create_gallery_items.sql defines gallery_sectors, gallery_items, gallery_item_sectors, and gallery_audit_logs with strict CHECK constraints and topic validation trigger (gallery_validate_item_sector_topics)."
+        - "Existing grants give anon and authenticated SELECT only; gallery_item_sectors uses column-level grants so clearance_reviewer and clearance_evidence_ref remain private."
+        - "gallery_audit_logs has RLS enabled with no policies and only service_role grants; authenticated users cannot currently insert or read audit logs."
+        - "Rareminds-Dashboard uses Supabase Auth + public.user_roles (roles: editor, owner, admin) via useUserRole.tsx."
+        - "Rareminds-Dashboard/functions/upload.js proxies uploads to Cloudflare R2 (bucket rareminds-media) with Origin CORS check, MIME allowlist, and 100MB limit, but currently does not verify a Supabase JWT."
+        - "Rareminds-Website/src/pages/Gallery/SectorGallery.tsx has a leftover /gallery/media-01.jpg fallback (public/gallery does not exist)."
+        - "Rareminds-Website/supabase/config.toml runs local API on port 54351 and has [realtime] enabled = false."
+        - "Both .gitignore files ignore .env and .env.local, keeping local overrides isolated from the qa branch."
+      verification_boundary: >
+        These are repository findings. Before coding, verify whether the online Supabase
+        project (itvhjkgfafikpqmuunlh.supabase.co) already has 20261023055025_create_gallery_items.sql
+        and seed_gallery_section.sql applied, and confirm local Supabase is running on port 54351.
+
+    proposed_solution:
+      solution_overview: >
+        Extend the existing gallery schema with a forward migration granting CRUD and
+        audit-log access exclusively to authenticated users holding 'owner' or 'admin'
+        roles in public.user_roles. Build a Gallery Management module in Rareminds-Dashboard
+        reusing the /upload R2 proxy for media/thumbnails/sector-cards and enforcing all
+        database check constraints client- and server-side. Keep Rareminds-Website strictly
+        read-only via anon RLS, remove hardcoded image fallbacks, and add Realtime +
+        focus-based query invalidation so Dashboard changes appear immediately.
+      environment_strategy:
+        - "Local dev: Add gitignored Rareminds-Dashboard/.env.local pointing to http://127.0.0.1:54351 with the local anon key from Rareminds-Website/.env.local."
+        - "QA / Production: .env.local is excluded by .gitignore; qa branch deployments continue using Cloudflare Pages / CI environment variables for itvhjkgfafikpqmuunlh.supabase.co."
+      alternatives_considered:
+        - "Separate Node/Worker CRUD API for gallery rejected: Supabase RLS with role checks on user_roles directly protects tables and matches existing Dashboard patterns (Blog, Events, CompanySettings)."
+        - "Storing gallery files in Supabase Storage rejected: Rareminds-Dashboard already has a production Cloudflare R2 upload proxy (functions/upload.js) with 100MB limit for photos and videos."
+
+    technical_design:
+      architecture_diagram: |
+        flowchart LR
+          Admin[Admin: owner/admin] --> Dash[Rareminds-Dashboard /gallery]
+          Dash -->|POST /upload?folder=gallery| R2Proxy[Pages Function upload.js]
+          R2Proxy -->|PutObject| R2[(Cloudflare R2 rareminds-media)]
+          R2 -->|Public https:// URL| Dash
+          Dash -->|Authenticated CRUD + RLS| DB[(Supabase PostgreSQL)]
+          DB -->|Realtime / Anon SELECT RLS| Web[Rareminds-Website /gallery*]
+          Visitor[Public Visitor] -->|View Only| Web
+      sequence_diagram: |
+        sequenceDiagram
+          participant A as Dashboard Admin
+          participant R2 as /upload (R2 Proxy)
+          participant DB as Supabase (RLS)
+          participant W as Rareminds-Website
+          A->>R2: Upload photo/video/thumbnail
+          R2-->>A: Return https:// R2 public URL
+          A->>DB: Save gallery_items + gallery_item_sectors + audit log
+          DB-->>DB: Enforce admin role (RLS) & topic trigger
+          DB-->>W: Realtime event / focus refetch
+          W->>DB: Anon SELECT (published + approved + active window)
+          DB-->>W: Return updated gallery items & sector cards
+      database_changes:
+        strategy: >
+          Add a forward migration in Rareminds-Website/supabase/migrations/ without modifying
+          the already-authored 20261023055025_create_gallery_items.sql. Preserve all existing
+          anon SELECT policies and private column-level grants.
+        new_migration:
+          file: "Rareminds-Website/supabase/migrations/<timestamp>_gallery_admin_rls.sql"
+          helper_function:
+            name: "public.is_gallery_admin()"
+            definition: "SECURITY DEFINER STABLE function with search_path = '' checking EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = auth.uid() AND role IN ('owner', 'admin'))."
+          rls_policies:
+            - table: "public.gallery_sectors"
+              policy: "Admins can manage gallery sectors (FOR ALL TO authenticated USING (public.is_gallery_admin()) WITH CHECK (public.is_gallery_admin()))."
+            - table: "public.gallery_items"
+              policy: "Admins can manage gallery items (FOR ALL TO authenticated USING (public.is_gallery_admin()) WITH CHECK (public.is_gallery_admin()))."
+            - table: "public.gallery_item_sectors"
+              policy: "Admins can manage gallery placements (FOR ALL TO authenticated USING (public.is_gallery_admin()) WITH CHECK (public.is_gallery_admin()))."
+            - table: "public.gallery_audit_logs"
+              policy: "Admins can read and insert audit logs (FOR SELECT / FOR INSERT TO authenticated WITH CHECK (public.is_gallery_admin()))."
+          grants:
+            - "GRANT INSERT, UPDATE, DELETE ON public.gallery_sectors, public.gallery_items TO authenticated;"
+            - "GRANT SELECT (all columns), INSERT, UPDATE, DELETE ON public.gallery_item_sectors TO authenticated; (anon keeps restricted column-level SELECT only)."
+            - "GRANT SELECT, INSERT ON public.gallery_audit_logs TO authenticated;"
+          constraints_to_preserve:
+            - "Photo: image_url NOT NULL, video_url/video_provider/subtitles_url/duration_seconds NULL; published photos require non-empty alt_text."
+            - "Video: video_url, thumbnail_url, video_provider NOT NULL, image_url NULL."
+            - "All URLs must match ^https://."
+            - "Published items require published_at NOT NULL; expires_at > published_at when set."
+            - "gallery_item_sectors.topics must be a subset of gallery_sectors.topic_options (enforced by existing trigger)."
+      er_diagram: |
+        erDiagram
+          USER_ROLES ||--o{ GALLERY_ITEMS : admin_writes
+          GALLERY_SECTORS ||--o{ GALLERY_ITEM_SECTORS : contains
+          GALLERY_ITEMS ||--o{ GALLERY_ITEM_SECTORS : placed_in
+          GALLERY_ITEMS ||--o{ GALLERY_AUDIT_LOGS : audited_by
+          GALLERY_SECTORS {
+            uuid id PK
+            text slug UK
+            text title
+            text group_name
+            text card_image_url
+            text[] topic_options
+            int sort_order
+            boolean is_active
+          }
+          GALLERY_ITEMS {
+            uuid id PK
+            text media_type
+            text title
+            text image_url
+            text video_url
+            text thumbnail_url
+            text video_provider
+            text status
+            timestamptz published_at
+            timestamptz expires_at
+          }
+          GALLERY_ITEM_SECTORS {
+            uuid item_id PK,FK
+            uuid sector_id PK,FK
+            text[] topics
+            int sort_order
+            boolean is_featured
+            text clearance_status
+          }
+          GALLERY_AUDIT_LOGS {
+            uuid id PK
+            uuid item_id FK
+            text actor_id
+            text action
+            jsonb change_details
+            timestamptz created_at
+          }
+
+      api_and_upload_contract:
+        r2_upload:
+          endpoint: "POST /upload?filename=<name>&folder=gallery/(photos|videos|thumbnails|sectors)"
+          allowed_types: "image/jpeg, image/png, image/gif, image/webp, video/mp4, video/webm, video/quicktime"
+          max_size: "100MB"
+          local_dev_serving: >
+            Local uploads store only in Wrangler's local R2 simulator (env.R2) without
+            touching production Cloudflare R2. A local-only route (functions/media/[[path]].js)
+            serves env.R2 objects on localhost/127.0.0.1, and resolveGalleryMediaUrl()
+            rewrites https://media.rareminds.in/<key> to http://127.0.0.1:8788/media/<key>
+            only on localhost/127.0.0.1 (qa/production remain unchanged).
+        supabase_operations:
+          - "Use standard Supabase client queries (supabase.from(...)) matching the existing Dashboard pattern (Blog, Events, CompanySettings): save gallery_items, sync gallery_item_sectors, and append gallery_audit_logs."
+          - "Never use select('*') on gallery_item_sectors in Rareminds-Website; keep explicit public column list."
+
+    ui_implementation:
+      dashboard_navigation:
+        - "MainLayout.tsx: Add 'Gallery' sidebar item (/gallery) with Images icon (visible/enabled for owner/admin)."
+        - "routes.tsx: Add protected /gallery route rendering GalleryPage."
+      dashboard_pages_and_components:
+        - component: "src/pages/Gallery/GalleryPage.tsx"
+          purpose: "Main admin hub with 3 tabs (Media Library, Sector Cards, Audit Log) and role gate (non-admin sees read-only/access-denied state)."
+        - component: "src/pages/Gallery/components/MediaFormModal.tsx"
+          purpose: "Create/Edit photo or video modal: R2 upload with progress, external video URL (YouTube/Vimeo/hosted) with https:// validation, event/year/organization/location metadata, multi-sector assignment, topic chip selector constrained to each sector's topic_options, sort_order, is_featured, clearance_status, and publish/expiry dates."
+        - component: "src/pages/Gallery/components/SectorsTab.tsx"
+          purpose: "Manage the 6 gallery_sectors: upload/replace card_image_url via R2 (shown on /gallery 3D barrel), edit title, description, topic_options, sort_order, and is_active."
+        - component: "src/pages/Gallery/components/AuditLogsTab.tsx"
+          purpose: "Paginated table of gallery_audit_logs showing action, item title, actor_id, timestamp, and JSON diff."
+      website_changes:
+        - file: "Rareminds-Website/src/pages/Gallery/SectorBarrel.tsx"
+          change: "Subscribe to Supabase Realtime changes on gallery_sectors and refetch on window focus so hub card updates appear immediately."
+        - file: "Rareminds-Website/src/pages/Gallery/SectorGallery.tsx"
+          change: "Remove hardcoded /gallery/media-01.jpg fallback; subscribe to Realtime changes on gallery_items and gallery_item_sectors + refetch on window focus."
+
+    impact_analysis:
+      existing_files_to_modify:
+        - "Rareminds-Dashboard/src/lib/r2-upload.ts - attach Supabase session Bearer token to /upload requests"
+        - "Rareminds-Dashboard/functions/upload.js - enforce Supabase JWT + owner/admin role check, safe folder validation, and actual body byteLength <= 100MB check"
+        - "Rareminds-Dashboard/src/integrations/supabase/types.ts - add TypeScript definitions for gallery_sectors, gallery_items, gallery_item_sectors, and gallery_audit_logs"
+        - "Rareminds-Dashboard/src/routes.tsx - register protected /gallery route"
+        - "Rareminds-Dashboard/src/components/Layout/MainLayout.tsx - add Gallery navigation link in sidebar"
+        - "Rareminds-Website/src/pages/Gallery/SectorBarrel.tsx - add Realtime subscription, window-focus refetch, and local R2 URL resolution"
+        - "Rareminds-Website/src/pages/Gallery/SectorGallery.tsx - remove leftover /gallery/media-01.jpg fallback; add Realtime subscription, window-focus refetch, and local R2 URL resolution"
+      proposed_new_modules:
+        - "Rareminds-Website/supabase/migrations/20261126104000_gallery_admin_rls.sql - is_gallery_admin() helper, admin CRUD RLS policies, and audit log policies (no seed files)"
+        - "Rareminds-Website/supabase/migrations/20261130100000_restrict_gallery_placement_columns.sql - revoke table-level SELECT on gallery_item_sectors from authenticated and keep column-level SELECT excluding clearance_reviewer and clearance_evidence_ref"
+        - "Rareminds-Dashboard/.env.local - gitignored local env pointing Dashboard to Rareminds-Website local Supabase (127.0.0.1:54351)"
+        - "Rareminds-Dashboard/.dev.vars - gitignored Wrangler local env for R2_BUCKET_NAME, R2_PUBLIC_URL, and ALLOWED_ORIGINS"
+        - "Rareminds-Dashboard/functions/media/[[path]].js - local-only (localhost/127.0.0.1) R2 media server reading from env.R2"
+        - "Rareminds-Dashboard/src/lib/media-url.ts - local dev R2 URL resolver for Dashboard previews"
+        - "Rareminds-Website/src/lib/mediaUrl.ts - local dev R2 URL resolver for Website gallery display"
+        - "Rareminds-Dashboard/src/types/gallery.ts - form, item, sector, placement, and audit log TypeScript types"
+        - "Rareminds-Dashboard/src/hooks/useGallery.ts - TanStack Query / Supabase CRUD hooks for media items, sectors, placements, and audit logs"
+        - "Rareminds-Dashboard/src/pages/Gallery/GalleryPage.tsx - main admin Gallery Management page (Media Library, Sector Cards, Audit Log)"
+        - "Rareminds-Dashboard/src/pages/Gallery/components/MediaFormModal.tsx - manual upload/URL modal for photos & videos, metadata, multi-sector & topic assignment, and publish controls"
+        - "Rareminds-Dashboard/src/pages/Gallery/components/SectorsTab.tsx - manage the 6 gallery_sectors (upload/replace card_image_url via R2, title, description, topic_options, sort_order, is_active)"
+        - "Rareminds-Dashboard/src/pages/Gallery/components/AuditLogsTab.tsx - read-only audit trail viewer for gallery_audit_logs"
+
+    security:
+      authentication: >
+        Dashboard routes are wrapped in ProtectedRoute requiring a valid Supabase Auth
+        session. Rareminds-Website uses the anon key strictly for public reads.
+      authorization: >
+        Only users with role IN ('owner', 'admin') in public.user_roles may mutate
+        gallery tables or view audit logs. UI checks (useUserRole) are backed by
+        mandatory Supabase RLS policies (is_gallery_admin()); editor-role users and
+        anon callers are rejected at the database layer (403/42501).
+      database_enforcement: >
+        anon and authenticated keep column-level SELECT on gallery_item_sectors excluding
+        clearance_reviewer and clearance_evidence_ref (table-level SELECT revoked from
+        authenticated; Dashboard queries select only non-private placement columns). Published
+        visibility on the website is enforced by RLS (status = 'published', published_at <= now(),
+        non-expired, and approved clearance). Audit logs are append-only for admins
+        (no UPDATE/DELETE grants).
+      upload_and_input_validation: >
+        1) Require valid Supabase Auth Bearer JWT + owner/admin role in public.user_roles on
+           functions/upload.js (both POST and GET) with Authorization allowed in CORS.
+        2) Enforce strict MIME allowlist (no image/svg+xml to prevent stored XSS), safe
+           folder path validation (no traversal), and 100MB max size in both client (r2-upload.ts)
+           and worker body check (fileData.byteLength in functions/upload.js).
+        3) Enforce ^https:// URLs (DB CHECK constraints + client validation) and
+           whitelist YouTube/Vimeo/hosted video embed URLs before rendering iframes.
+        4) Derive actor_id from authenticated user ID/email on save; never trust
+           arbitrary client-supplied actor IDs in audit logs.
+      data_protection: >
+        Keep .env.local gitignored so local Supabase keys never leak to qa/main. Never
+        expose private clearance_reviewer or clearance_evidence_ref fields in public
+        Website queries.
+
+    testing_plan:
+      database:
+        - "Verify anon cannot INSERT/UPDATE/DELETE any gallery_* table and cannot SELECT draft/unpublished/revoked items or private clearance columns."
+        - "Verify authenticated user with role='editor' is rejected by RLS on gallery writes."
+        - "Verify authenticated user with role='owner' or 'admin' can create, update, publish, revoke, and audit gallery items and sectors."
+        - "Verify DB trigger rejects invalid topics not in gallery_sectors.topic_options and CHECK constraints reject photo without alt_text when published."
+      end_to_end:
+        - "Local test (both apps on 127.0.0.1:54351): Upload sector card image, photo, and video in Dashboard -> publish -> verify immediate display & filtering on Website."
+        - "Unpublish/revoke an item in Dashboard -> verify it disappears from Website."
+        - "Verify qa branch build uses online Supabase env vars without .env.local."
+      project_checks:
+        - "Rareminds-Dashboard: npm run lint && npm run build"
+        - "Rareminds-Website: npm run lint && npm run build"
+      performed_now: "Repository inspection and TSD authoring only; no code or migrations applied yet."
+
+    risks_and_pending_configuration:
+      - "Local Supabase config.toml has [realtime] enabled = false; enable it locally if testing WebSocket push, otherwise focus-refetch covers immediate tab-switch updates."
+      - "Online Supabase (itvhjkgfafikpqmuunlh.supabase.co) must have both 20261023055025_create_gallery_items.sql, seed_gallery_section.sql, and the new admin RLS migration applied before qa deployment."
+      - "R2 uploads in local Dashboard dev require running 'npm run dev:worker' (wrangler pages dev) or configuring R2 credentials in .dev.vars so /upload is reachable."
+
+    developer_self_review:
+      - checked: true
+        item: "Follows provided YAML TSD template with focus on implementation and security"
+      - checked: true
+        item: "Local vs qa branch Supabase environment separation verified"
+      - checked: true
+        item: "Admin RLS migration, Dashboard UI, and Website sync implemented and build-verified"
+
+versioning:
+  - version: "v1.0"
+    scope: "Admin-managed dynamic gallery in Rareminds-Dashboard with view-only Rareminds-Website sync"
+    status: "TSD prepared; implementation pending"

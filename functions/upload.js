@@ -17,7 +17,7 @@ function getCorsHeaders(request, env) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Vary': 'Origin',
   };
 }
@@ -47,6 +47,56 @@ function getErrorMessage(err) {
   return err instanceof Error ? err.message : 'An unexpected error occurred';
 }
 
+async function requireAdminAuth(request, env, corsHeaders) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return errorResponse('Authentication required', 401, corsHeaders);
+  }
+
+  const supabaseUrl = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const supabaseAnonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '';
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return errorResponse('Server misconfiguration: missing Supabase auth config', 500, corsHeaders);
+  }
+
+  const token = match[1].trim();
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    apikey: supabaseAnonKey,
+  };
+
+  const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, { headers });
+  if (!userRes.ok) {
+    return errorResponse('Invalid or expired session', 401, corsHeaders);
+  }
+  const user = await userRes.json();
+  if (!user?.id) {
+    return errorResponse('Invalid user session', 401, corsHeaders);
+  }
+
+  const roleRes = await fetch(
+    `${supabaseUrl}/rest/v1/user_roles?select=role&user_id=eq.${encodeURIComponent(user.id)}&role=in.(owner,admin)&limit=1`,
+    { headers },
+  );
+  if (!roleRes.ok) {
+    return errorResponse('Failed to verify admin permissions', 403, corsHeaders);
+  }
+  const roles = await roleRes.json();
+  if (!Array.isArray(roles) || roles.length === 0) {
+    return errorResponse('Admin access required', 403, corsHeaders);
+  }
+
+  return null;
+}
+
+function sanitizeFolder(rawFolder) {
+  const folder = (rawFolder || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!folder) return '';
+  if (folder.includes('..') || !/^[a-zA-Z0-9/_-]+$/.test(folder)) return null;
+  return folder;
+}
+
 /**
  * POST /upload
  * Accepts file in request body, uploads to R2, returns public URL
@@ -56,8 +106,11 @@ export async function onRequestPost({ request, env }) {
   if (!corsHeaders) return errorResponse('Origin not allowed', 403);
 
   try {
+    const authError = await requireAdminAuth(request, env, corsHeaders);
+    if (authError) return authError;
+
     const contentType = request.headers.get('Content-Type') || '';
-    const contentLength = parseInt(request.headers.get('Content-Length') || '0');
+    const contentLength = parseInt(request.headers.get('Content-Length') || '0', 10);
 
     if (!ALLOWED_TYPES.includes(contentType)) {
       return errorResponse(`File type "${contentType}" not allowed`, 415, corsHeaders);
@@ -69,7 +122,10 @@ export async function onRequestPost({ request, env }) {
 
     const url = new URL(request.url);
     const filename = url.searchParams.get('filename') || 'file';
-    const folder = url.searchParams.get('folder') || '';
+    const folder = sanitizeFolder(url.searchParams.get('folder'));
+    if (folder === null) {
+      return errorResponse('Invalid folder parameter', 400, corsHeaders);
+    }
 
     const missingVars = checkEnvVars(env, ['R2_BUCKET_NAME', 'R2_PUBLIC_URL']);
     if (missingVars.length > 0) {
@@ -83,6 +139,9 @@ export async function onRequestPost({ request, env }) {
 
     // Read the request body once (can't be read multiple times)
     const fileData = await request.arrayBuffer();
+    if (fileData.byteLength > MAX_SIZE) {
+      return errorResponse(`File size exceeds ${MAX_SIZE / 1024 / 1024}MB limit`, 413, corsHeaders);
+    }
 
     // Try R2 binding first (production), fallback to S3 API (dev)
     const bucket = env.R2;
@@ -162,6 +221,9 @@ export async function onRequestGet({ request, env }) {
   if (!corsHeaders) return errorResponse('Origin not allowed', 403);
 
   try {
+    const authError = await requireAdminAuth(request, env, corsHeaders);
+    if (authError) return authError;
+
     const url = new URL(request.url);
     const filename = url.searchParams.get('filename');
     const type = url.searchParams.get('type');
