@@ -2,6 +2,7 @@
 // Worker proxies to R2 with proper CORS headers
 
 import { ALLOWED_TYPES, MAX_SIZE_MB, MAX_SIZE_BYTES } from './upload-config';
+import { supabase } from '@/integrations/supabase/client';
 
 export interface R2UploadOptions {
   onProgress?: (percent: number) => void;
@@ -27,6 +28,11 @@ export async function uploadToR2(
     const validation = validateFile(file);
     if (!validation.valid) {
       return { success: false, error: validation.error };
+    }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      return { success: false, error: 'Authentication required to upload files' };
     }
 
     // Upload to Worker endpoint with progress tracking
@@ -68,6 +74,7 @@ export async function uploadToR2(
       const url = `/upload?filename=${encodeURIComponent(file.name)}${folderParam}`;
       xhr.open('POST', url);
       xhr.setRequestHeader('Content-Type', file.type);
+      xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
       xhr.send(file);
     });
 

@@ -499,6 +499,239 @@ export type Database = {
           }
         ]
       }
+      gallery_sectors: {
+        Row: {
+          id: string
+          slug: string
+          title: string
+          group_name: string
+          description: string | null
+          card_image_url: string | null
+          parent_path: string
+          gallery_path: string
+          topic_options: string[]
+          sort_order: number
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          slug: string
+          title: string
+          group_name: string
+          description?: string | null
+          card_image_url?: string | null
+          parent_path: string
+          gallery_path: string
+          topic_options?: string[]
+          sort_order?: number
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          slug?: string
+          title?: string
+          group_name?: string
+          description?: string | null
+          card_image_url?: string | null
+          parent_path?: string
+          gallery_path?: string
+          topic_options?: string[]
+          sort_order?: number
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      gallery_items: {
+        Row: {
+          id: string
+          media_type: string
+          title: string
+          caption: string | null
+          alt_text: string | null
+          image_url: string | null
+          video_url: string | null
+          thumbnail_url: string | null
+          video_provider: string | null
+          subtitles_url: string | null
+          duration_seconds: number | null
+          event_name: string | null
+          event_date: string | null
+          event_year: number | null
+          program: string | null
+          institution_type: string | null
+          organization_name: string | null
+          location: string | null
+          status: string
+          show_in_central_gallery: boolean
+          central_clearance_status: string | null
+          central_clearance_expires_at: string | null
+          published_at: string | null
+          expires_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          media_type: string
+          title: string
+          caption?: string | null
+          alt_text?: string | null
+          image_url?: string | null
+          video_url?: string | null
+          thumbnail_url?: string | null
+          video_provider?: string | null
+          subtitles_url?: string | null
+          duration_seconds?: number | null
+          event_name?: string | null
+          event_date?: string | null
+          event_year?: number | null
+          program?: string | null
+          institution_type?: string | null
+          organization_name?: string | null
+          location?: string | null
+          status?: string
+          show_in_central_gallery?: boolean
+          central_clearance_status?: string | null
+          central_clearance_expires_at?: string | null
+          published_at?: string | null
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          media_type?: string
+          title?: string
+          caption?: string | null
+          alt_text?: string | null
+          image_url?: string | null
+          video_url?: string | null
+          thumbnail_url?: string | null
+          video_provider?: string | null
+          subtitles_url?: string | null
+          duration_seconds?: number | null
+          event_name?: string | null
+          event_date?: string | null
+          event_year?: number | null
+          program?: string | null
+          institution_type?: string | null
+          organization_name?: string | null
+          location?: string | null
+          status?: string
+          show_in_central_gallery?: boolean
+          central_clearance_status?: string | null
+          central_clearance_expires_at?: string | null
+          published_at?: string | null
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      gallery_item_sectors: {
+        Row: {
+          item_id: string
+          sector_id: string
+          topics: string[]
+          sort_order: number
+          is_featured: boolean
+          clearance_status: string
+          clearance_scope: string | null
+          clearance_expires_at: string | null
+          clearance_reviewer: string | null
+          clearance_evidence_ref: string | null
+          revoked_at: string | null
+          assigned_at: string
+          updated_at: string
+        }
+        Insert: {
+          item_id: string
+          sector_id: string
+          topics?: string[]
+          sort_order?: number
+          is_featured?: boolean
+          clearance_status?: string
+          clearance_scope?: string | null
+          clearance_expires_at?: string | null
+          clearance_reviewer?: string | null
+          clearance_evidence_ref?: string | null
+          revoked_at?: string | null
+          assigned_at?: string
+          updated_at?: string
+        }
+        Update: {
+          item_id?: string
+          sector_id?: string
+          topics?: string[]
+          sort_order?: number
+          is_featured?: boolean
+          clearance_status?: string
+          clearance_scope?: string | null
+          clearance_expires_at?: string | null
+          clearance_reviewer?: string | null
+          clearance_evidence_ref?: string | null
+          revoked_at?: string | null
+          assigned_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gallery_item_sectors_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "gallery_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gallery_item_sectors_sector_id_fkey"
+            columns: ["sector_id"]
+            isOneToOne: false
+            referencedRelation: "gallery_sectors"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      gallery_audit_logs: {
+        Row: {
+          id: string
+          item_id: string
+          actor_id: string | null
+          action: string
+          change_details: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          item_id: string
+          actor_id?: string | null
+          action: string
+          change_details?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          item_id?: string
+          actor_id?: string | null
+          action?: string
+          change_details?: Json
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gallery_audit_logs_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "gallery_items"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
     }
     Views: {
       [_ in never]: never
