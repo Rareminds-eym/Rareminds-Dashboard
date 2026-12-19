@@ -23,6 +23,7 @@ const FormsListPage = lazy(() => import('./pages/FormBuilder/FormsListPage'));
 const FormBuilderPage = lazy(() => import('./pages/FormBuilder/FormBuilderPage'));
 const FormPreviewPage = lazy(() => import('./pages/FormBuilder/FormPreviewPage'));
 const CompanySettingsPage = lazy(() => import('./pages/CompanySettings/CompanySettingsPage'));
+const GalleryPage = lazy(() => import('./pages/Gallery/GalleryPage'));
 const NanmaduvalanPage = lazy(() => import('./pages/NanmaduvalanPage'));
 const AuthPageWrapper = lazy(() => import('./pages/AuthPageWrapper'));
 const NotFound = lazy(() => import('./pages/NotFound'));
@@ -229,6 +230,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<RouteLoading />}>
             <NanmaduvalanPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'gallery',
+        element: (
+          <Suspense fallback={<RouteLoading />}>
+            <GalleryPage />
           </Suspense>
         ),
       },
