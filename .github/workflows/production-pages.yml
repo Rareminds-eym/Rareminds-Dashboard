@@ -55,7 +55,7 @@ jobs:
           '
       - name: Install dependencies
         run: npm ci
-      - name: Lint (report issues without blocking deployment)
+      - name: Lint
         continue-on-error: true
         run: npm run lint
       - name: Build production frontend
