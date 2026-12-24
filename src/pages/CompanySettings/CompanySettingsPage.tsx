@@ -17,7 +17,17 @@ const DEFAULT_COMPANY_SETTINGS = {
   city: 'Bengaluru',
   state: 'Karnataka',
   pincode: '560038',
+  // The registered office is optional and has no default: empty means it is not set.
+  registeredAddress: '',
+  registeredCity: '',
+  registeredState: '',
+  registeredPincode: '',
 };
+
+// Must match company_settings_registered_address_check (Rareminds-Website migration 20261224120000).
+const MAX_REGISTERED_ADDRESS_LENGTH = 300;
+const COMPANY_SETTINGS_COLUMNS =
+  'id, office_address, city, state, pincode, logo_url, registered_address, registered_city, registered_state, registered_pincode';
 
 const MAX_LOGO_SIZE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -32,6 +42,10 @@ type CompanySettingsRow = {
   state: string;
   pincode: string;
   logo_url: string | null;
+  registered_address: string | null;
+  registered_city: string | null;
+  registered_state: string | null;
+  registered_pincode: string | null;
 };
 
 const mapRowToForm = (row: CompanySettingsRow): CompanySettingsForm => ({
@@ -39,6 +53,10 @@ const mapRowToForm = (row: CompanySettingsRow): CompanySettingsForm => ({
   city: row.city,
   state: row.state,
   pincode: row.pincode,
+  registeredAddress: row.registered_address ?? '',
+  registeredCity: row.registered_city ?? '',
+  registeredState: row.registered_state ?? '',
+  registeredPincode: row.registered_pincode ?? '',
 });
 
 const CompanySettingsPage = () => {
@@ -70,7 +88,7 @@ const CompanySettingsPage = () => {
 
       const { data, error } = await supabase
         .from('company_settings')
-        .select('id, office_address, city, state, pincode, logo_url')
+        .select(COMPANY_SETTINGS_COLUMNS)
         .limit(1)
         .maybeSingle();
 
@@ -136,6 +154,33 @@ const CompanySettingsPage = () => {
 
     if (!/^\d{6}$/.test(formValues.pincode.trim())) {
       nextErrors.pincode = 'Pincode must be exactly 6 digits.';
+    }
+
+    // The registered office is optional. Leave all four fields empty to not show it,
+    // or fill all four, so the website never shows half an address.
+    const registeredAddress = formValues.registeredAddress.trim();
+    const registeredCity = formValues.registeredCity.trim();
+    const registeredState = formValues.registeredState.trim();
+    const registeredPincode = formValues.registeredPincode.trim();
+
+    if (registeredAddress || registeredCity || registeredState || registeredPincode) {
+      if (!registeredAddress) {
+        nextErrors.registeredAddress = 'Registered office address is required when any registered field is filled.';
+      } else if (registeredAddress.length > MAX_REGISTERED_ADDRESS_LENGTH) {
+        nextErrors.registeredAddress = `Registered office address must be ${MAX_REGISTERED_ADDRESS_LENGTH} characters or fewer.`;
+      }
+
+      if (!registeredCity) {
+        nextErrors.registeredCity = 'City is required when any registered field is filled.';
+      }
+
+      if (!registeredState) {
+        nextErrors.registeredState = 'State is required when any registered field is filled.';
+      }
+
+      if (!/^\d{6}$/.test(registeredPincode)) {
+        nextErrors.registeredPincode = 'Pincode must be exactly 6 digits.';
+      }
     }
 
     setErrors(nextErrors);
@@ -241,6 +286,11 @@ const CompanySettingsPage = () => {
       city: formValues.city.trim(),
       state: formValues.state.trim(),
       pincode: formValues.pincode.trim(),
+      // Empty registered fields are saved as NULL (not set); the database rejects blank text.
+      registered_address: formValues.registeredAddress.trim() || null,
+      registered_city: formValues.registeredCity.trim() || null,
+      registered_state: formValues.registeredState.trim() || null,
+      registered_pincode: formValues.registeredPincode.trim() || null,
       updated_by: user?.id ?? null,
       ...(logoUrlToSave ? { logo_url: logoUrlToSave } : {}),
     };
@@ -250,12 +300,12 @@ const CompanySettingsPage = () => {
         .from('company_settings')
         .update(payload)
         .eq('id', settingsId)
-        .select('id, office_address, city, state, pincode, logo_url')
+        .select(COMPANY_SETTINGS_COLUMNS)
         .single()
       : supabase
         .from('company_settings')
         .insert(payload)
-        .select('id, office_address, city, state, pincode, logo_url')
+        .select(COMPANY_SETTINGS_COLUMNS)
         .single();
 
     const { data, error } = await request;
@@ -412,7 +462,7 @@ const CompanySettingsPage = () => {
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="space-y-2">
-                  <Label htmlFor="officeAddress">Office address</Label>
+                  <Label htmlFor="officeAddress">Current office address</Label>
                   <Textarea
                     id="officeAddress"
                     value={formValues.officeAddress}
@@ -468,6 +518,71 @@ const CompanySettingsPage = () => {
                     />
                     {errors.pincode && (
                       <p className="text-sm text-red-600 dark:text-red-400">{errors.pincode}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="registeredAddress">Registered office address (optional)</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Leave all registered fields empty to hide the registered office on the website.
+                  </p>
+                  <Textarea
+                    id="registeredAddress"
+                    value={formValues.registeredAddress}
+                    onChange={(event) => handleInputChange('registeredAddress', event.target.value)}
+                    placeholder="Enter registered office address"
+                    maxLength={MAX_REGISTERED_ADDRESS_LENGTH}
+                    aria-invalid={Boolean(errors.registeredAddress)}
+                    className="min-h-24"
+                  />
+                  {errors.registeredAddress && (
+                    <p className="text-sm text-red-600 dark:text-red-400">{errors.registeredAddress}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="registeredCity">Registered city</Label>
+                    <Input
+                      id="registeredCity"
+                      value={formValues.registeredCity}
+                      onChange={(event) => handleInputChange('registeredCity', event.target.value)}
+                      placeholder="Bengaluru"
+                      aria-invalid={Boolean(errors.registeredCity)}
+                    />
+                    {errors.registeredCity && (
+                      <p className="text-sm text-red-600 dark:text-red-400">{errors.registeredCity}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="registeredState">Registered state</Label>
+                    <Input
+                      id="registeredState"
+                      value={formValues.registeredState}
+                      onChange={(event) => handleInputChange('registeredState', event.target.value)}
+                      placeholder="Karnataka"
+                      aria-invalid={Boolean(errors.registeredState)}
+                    />
+                    {errors.registeredState && (
+                      <p className="text-sm text-red-600 dark:text-red-400">{errors.registeredState}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="registeredPincode">Registered pincode</Label>
+                    <Input
+                      id="registeredPincode"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={formValues.registeredPincode}
+                      onChange={(event) => handleInputChange('registeredPincode', event.target.value)}
+                      placeholder="560008"
+                      aria-invalid={Boolean(errors.registeredPincode)}
+                    />
+                    {errors.registeredPincode && (
+                      <p className="text-sm text-red-600 dark:text-red-400">{errors.registeredPincode}</p>
                     )}
                   </div>
                 </div>
